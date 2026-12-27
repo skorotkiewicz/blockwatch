@@ -4,7 +4,7 @@
 // keys:  arrows or h/l pan · +/- zoom · space = here · q quit
 
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::os::raw::{c_int, c_ulong};
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, thread};
@@ -29,13 +29,89 @@ fn now_ns() -> i128 {
     d.as_secs() as i128 * NS + d.subsec_nanos() as i128
 }
 
-fn stty(args: &[&str]) -> Option<String> {
-    let o = Command::new("stty").args(args).stdin(Stdio::inherit()).output().ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().into())
+#[cfg(target_os = "linux")]
+const TIOCGWINSZ: c_ulong = 0x5413;
+#[cfg(target_os = "macos")]
+const TIOCGWINSZ: c_ulong = 0x40087468;
+const TCSANOW: c_int = 0;
+
+#[repr(C)]
+struct Winsize {
+    row: u16,
+    col: u16,
+    x: u16,
+    y: u16,
+}
+
+extern "C" {
+    fn tcgetattr(fd: c_int, termios: *mut u8) -> c_int;
+    fn tcsetattr(fd: c_int, action: c_int, termios: *const u8) -> c_int;
+    fn cfmakeraw(termios: *mut u8);
+    fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
+}
+
+// Oversized, correctly aligned storage for the platform's termios structure.
+struct Raw([u64; 32]);
+
+impl Raw {
+    fn enter() -> Option<Self> {
+        let mut saved = [0_u64; 32];
+
+        // SAFETY: this buffer is aligned and larger than termios on Linux/macOS.
+        unsafe {
+            if tcgetattr(0, saved.as_mut_ptr() as *mut u8) != 0 {
+                return None;
+            }
+
+            let mut raw = saved;
+            cfmakeraw(raw.as_mut_ptr() as *mut u8);
+
+            if tcsetattr(0, TCSANOW, raw.as_ptr() as *const u8) != 0 {
+                return None;
+            }
+        }
+
+        Some(Self(saved))
+    }
+}
+
+impl Drop for Raw {
+    fn drop(&mut self) {
+        // SAFETY: this is the saved termios buffer captured in enter().
+        unsafe {
+            let _ = tcsetattr(0, TCSANOW, self.0.as_ptr() as *const u8);
+        }
+    }
+}
+
+struct Screen;
+
+impl Screen {
+    fn enter() -> Self {
+        print!("\x1b[?1049h\x1b[?25l");
+        let _ = std::io::stdout().flush();
+        Self
+    }
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        print!("\x1b[?25h\x1b[?1049l");
+        let _ = std::io::stdout().flush();
+    }
 }
 
 fn term_cols() -> usize {
-    stty(&["size"]).and_then(|s| s.split_whitespace().nth(1)?.parse().ok()).unwrap_or(80)
+    let mut ws = Winsize { row: 0, col: 0, x: 0, y: 0 };
+
+    // SAFETY: ioctl writes one Winsize structure to this valid pointer.
+    let result = unsafe { ioctl(1, TIOCGWINSZ, &mut ws) };
+
+    if result == 0 && ws.col > 0 {
+        ws.col as usize
+    } else {
+        80
+    }
 }
 
 fn group(digits: &str) -> String {
@@ -155,21 +231,11 @@ fn main() {
         }
     }
 
-    let Some(saved) = stty(&["-g"]) else {
+    let Some(_raw) = Raw::enter() else {
         eprintln!("blockwatch needs a tty");
         std::process::exit(1);
     };
-    let _ = stty(&["raw", "-echo"]);
-    {
-        let s = saved.clone();
-        std::panic::set_hook(Box::new(move |_| {
-            let _ = Command::new("stty").arg(&s).stdin(Stdio::inherit()).status();
-            print!("\x1b[?25h\x1b[?1049l");
-            let _ = std::io::stdout().flush();
-        }));
-    }
-
-    print!("\x1b[?1049h\x1b[?25l");
+    let _screen = Screen::enter();
     let mut out = std::io::stdout();
 
     let (tx, rx) = mpsc::channel::<u8>();
@@ -229,9 +295,13 @@ fn main() {
         let phase = view.rem_euclid(SOL) as f64 / SOL as f64;
         let next0 = (SOL - now.rem_euclid(SOL)) as f64 / 1e12;
         let tau = (now - ignition) as f64 / 1e9;
-
-        let mut f = String::from("\x1b[H");
-        let mut line = |s: String| { f.push_str(&s); f.push_str("\x1b[2K\n"); };
+        let mut f = String::new();
+        let mut row = 1;
+        let mut line = |s: String| {
+            f.push_str(&format!("\x1b[{row};1H\x1b[2K"));
+            f.push_str(&s);
+            row += 1;
+        };
         line(format!("{B}BLOCKWATCH{R}{D} · eternalist coordinate clock · a map, not a counter{R}"));
         line(format!("{D}all moments equally real · seconds only, decimal prefixes · no base 60{R}"));
         line(String::new());
@@ -255,8 +325,8 @@ fn main() {
         thread::sleep(Duration::from_millis(50));
     }
 
-    let _ = Command::new("stty").arg(&saved).stdin(Stdio::inherit()).status();
-    print!("\x1b[?25h\x1b[?1049l");
+    drop(_screen);
+    drop(_raw);
     let _ = out.flush();
     println!("the block remains.");
 }
