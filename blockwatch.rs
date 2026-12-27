@@ -295,6 +295,7 @@ fn main() {
         let phase = view.rem_euclid(SOL) as f64 / SOL as f64;
         let next0 = (SOL - now.rem_euclid(SOL)) as f64 / 1e12;
         let tau = (now - ignition) as f64 / 1e9;
+
         let mut f = String::new();
         let mut row = 1;
         let mut line = |s: String| {
