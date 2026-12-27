@@ -1,18 +1,6 @@
-# ETERN — Eternal Clock
+# ETERN - Eternal Clock
 
 A local, dependency-free clock experiment inspired by eternalism and the block-universe interpretation of spacetime.
-
-## Run
-
-From this directory:
-
-```sh
-./run.sh
-```
-
-Then open <http://localhost:8000>.
-
-You can also open `index.html` directly, but a local server is recommended.
 
 ## The time system
 
@@ -34,12 +22,3 @@ Eternalism is a philosophical position about the ontology of past, present, and 
 The spacetime diagram in this prototype is illustrative. Its worldline is not measured physical motion. The “future” slider shows hypothetical coordinates relative to the current instant; it does not reveal or predict future events.
 
 This prototype uses JavaScript's Unix-time model. JavaScript dates do not represent leap seconds, so a UTC day is operationally treated as 86,400 seconds.
-
-## Files
-
-- `index.html` — structure and SVG visualization
-- `style.css` — responsive visual design
-- `app.js` — clock calculations and interactions
-- `run.sh` — tiny local development server launcher
-
-No build step, framework, external runtime, or package installation required. Google Fonts are optional; the system falls back to local fonts if offline.
