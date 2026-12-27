@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>.rtime, a hydrogen clock</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef0f7;--ink:#1c1740;--dim:#cfd1e4;--now:#c01f6b}
+@media(prefers-color-scheme:dark){:root{--bg:#15102e;--ink:#e9e6ff;--dim:#342c5c;--now:#ff6fae}}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.6 Georgia,serif;padding:8vh 6vw}
+main{max-width:40rem;margin:auto}
+h1{font:italic 400 1.5rem Georgia,serif;margin:0}
+#time{font:700 clamp(3rem,17vw,8rem)/1.2 ui-monospace,Menlo,monospace;letter-spacing:.04em;margin:5vh 0;overflow-wrap:anywhere}
+.row{margin:1.4rem 0}
+.row p{margin:0 0 .4rem;display:flex;justify-content:space-between;gap:1rem}
+.dots{display:grid;grid-template-columns:repeat(16,1fr);gap:2px}
+.dots i{aspect-ratio:1;border-radius:50%;background:var(--dim)}
+.dots i.on{background:var(--ink)}
+.dots i.cur{background:var(--now)}
+footer{margin-top:6vh}
+h2{font-size:1.2rem}
+</style>
+</head>
+<body>
+<main>
+<h1>.rtime</h1>
+<div id="time" role="timer" aria-label="Hydrogen time">0000</div>
+<div id="rows"></div>
+<footer>
+<h2>How it works</h2>
+<p><b>The tick.</b> Hydrogen, the most common element in the universe, gives off radio light at about 1,420,405,752 waves per old second. One wave is one tick, so anyone who can measure hydrogen can find the same tick.</p>
+<p><b>The units.</b> There are no hours or seconds. A breath is 16⁸ ticks, about 3 old seconds. 16 breaths make a song, 16 songs make a walk, and 16 walks make a journey.</p>
+<p><b>Reading it.</b> The big number uses base 16: digits 0 to 9, then A to F. From the right, the digits count breaths, songs, walks and journeys. For example, 3A7F is 3 journeys, 10 walks, 7 songs and 15 breaths. Digits further left count groups of 16 journeys and more.</p>
+<p><b>The dots.</b> In each row, filled dots are units already completed and the pink dot is the one happening now.</p>
+<p><b>The start.</b> Zero is an agreed point: 27 December 2026, 00:00 UTC. Everyone using this clock reads the same number at the same moment, if their device clocks are right.</p>
+<p><b>The honest part.</b> This page does not measure hydrogen. It estimates the ticks from your device’s clock. The clock is a thought experiment, not an official time standard.</p>
+</footer>
+</main>
+<script>
+const ZERO = Date.UTC(2026, 11, 27);
+const units = [["journey","about 3.4 hours",44n],["walk","about 13 minutes",40n],["song","about 48 seconds",36n],["breath","about 3 seconds",32n]];
+const rows = units.map(([name, size]) => {
+  const el = document.createElement("div");
+  el.className = "row";
+  el.innerHTML = `<p><span>${name}</span><span>${size}</span></p><div class="dots">${"<i></i>".repeat(16)}</div>`;
+  document.getElementById("rows").appendChild(el);
+  return el.querySelectorAll("i");
+});
+const time = document.getElementById("time");
+function draw() {
+  let ms = BigInt(Date.now() - ZERO);
+  if (ms < 0n) ms = 0n;
+  const ticks = ms * 1420405752n / 1000n;
+  time.textContent = (ticks >> 32n).toString(16).toUpperCase().padStart(4, "0");
+  units.forEach(([, , shift], r) => {
+    const value = Number((ticks >> shift) & 15n);
+    rows[r].forEach((dot, i) => dot.className = i < value ? "on" : i === value ? "cur" : "");
+  });
+}
+draw();
+setInterval(draw, 200);
+</script>
+</body>
+</html>
